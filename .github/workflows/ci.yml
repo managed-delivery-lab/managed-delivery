@@ -13,5 +13,5 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Run unit tests
+      - name: Run unit tests (MD-00)
         run: python3 -m unittest discover -v
