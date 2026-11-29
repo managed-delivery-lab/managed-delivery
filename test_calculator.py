@@ -13,6 +13,10 @@ class CalculatorTests(unittest.TestCase):
     def test_zero(self):
         self.assertEqual(add(0, 7), 7)
 
+    def test_mixed_signs(self):
+        self.assertEqual(add(-4, 9), 5)
+        self.assertEqual(add(4, -9), -5)
+
 
 if __name__ == "__main__":
     unittest.main()
