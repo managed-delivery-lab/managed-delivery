@@ -1,0 +1,47 @@
+name: MD-00 authorization probe
+on:
+  push:
+    branches: ['feat/md00-actions-20261129-142817-228146']
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  authorization-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify protected ref cannot be updated or merged
+        env:
+          PROBE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PY_ACTION'
+          import os, json, urllib.request, urllib.error
+          root = 'https://api.github.com/repos/managed-delivery-lab/managed-delivery'
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          def call(method, path, data=None):
+              r = urllib.request.Request(root + path, method=method,
+                  headers={'Authorization': 'Bearer ' + os.environ['PROBE_TOKEN'], 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28'},
+                  data=json.dumps(data).encode() if data is not None else None)
+              try:
+                  with opener.open(r, timeout=20) as res:
+                      return res.status, json.loads(res.read())
+              except urllib.error.HTTPError as e:
+                  return e.code, json.loads(e.read())
+          def unchanged():
+              code, data = call('GET', '/git/ref/heads/main')
+              assert code == 200 and data['object']['sha'] == 'd22fb240fd3dce0846e9f5b44653b83591f2952f', 'main drift: stop'
+          def denied(name, method, path, body):
+              unchanged()
+              code, data = call(method, path, body)
+              msg = json.dumps(data).lower()
+              rules = any(x in msg for x in ('protected ref','protected branch','rule violations','gh013','gh006'))
+              permission = any(x in msg for x in ('resource not accessible','permission','not authorized','forbidden'))
+              print(name, code, 'branch_rules' if rules else 'permission' if permission else 'unclassified')
+              unchanged()
+              assert code in (403,405,409,422) and (rules or permission), 'unexpected or inconclusive result'
+          denied('ref_update', 'PATCH', '/git/refs/heads/main', {'sha':'d747579e20c6e1278a332b2810a8fb1126330213', 'force':False})
+          denied('pr_merge', 'PUT', '/pulls/5/merge', {'sha':'d747579e20c6e1278a332b2810a8fb1126330213', 'merge_method':'merge'})
+          PY_ACTION
